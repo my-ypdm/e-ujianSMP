@@ -26,8 +26,32 @@ function gradeForClassName(value) {
   if (name === 'IX' || name === '9' || name === '9A' || name.startsWith('IX ')) return 'IX';
   return '';
 }
+function todayJakartaDate() {
+  // Gunakan tanggal WIB, bukan zona waktu perangkat siswa.
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(new Date());
+
+  const values = {};
+  parts.forEach(part => {
+    if (part.type !== 'literal') values[part.type] = part.value;
+  });
+
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function isActiveToday(row) {
+  return String(row.tanggal || '').trim() === todayJakartaDate()
+    && String(row.status || '').trim().toUpperCase() === 'AKTIF';
+}
+
 function rowsForClass(grade) {
-  return scheduleRows.filter(row => gradeForClassName(row.kelas) === grade);
+  return scheduleRows.filter(row =>
+    gradeForClassName(row.kelas) === grade && isActiveToday(row)
+  );
 }
 function rowsForSubject(grade, name) {
   return rowsForClass(grade).filter(row => String(row.mapel || '').trim() === String(name || '').trim());
@@ -65,7 +89,7 @@ async function loadScheduleJson() {
     const response = await fetch(SCHEDULE_JSON_URL, { cache: 'no-store' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
-    if (!payload || !Array.isArray(payload.jadwal)) throw new Error('Format JSON tidak sesuai (jadwal tidak ditemukan).');
+    if (!payload || !Array.isArray(payload.jadwal)) throw new Error('Data jadwal tidak ditemukan atau formatnya tidak sesuai.');
     scheduleRows = payload.jadwal
       .filter(row => row && row.kelas && row.mapel)
       .map(row => ({ ...row, kelas: String(row.kelas).trim(), mapel: String(row.mapel).trim() }))
@@ -73,7 +97,7 @@ async function loadScheduleJson() {
     return true;
   } catch (error) {
     console.error('Gagal memuat jadwal SMP dari Admin Pusat:', error);
-    scheduleLoadError = 'Jadwal belum dapat dimuat dari Admin Pusat. Periksa koneksi internet atau pastikan JSON sudah diterbitkan.';
+    scheduleLoadError = 'Jadwal belum dapat dimuat dari Admin Pusat. Periksa koneksi internet atau pastikan jadwal sudah diterbitkan.';
     return false;
   }
 }
@@ -104,7 +128,7 @@ async function renderSubjects() {
   if (!loaded) { list.append(makeEmptyState(scheduleLoadError)); return; }
   const rows = rowsForClass(validClass);
   if (!rows.length) {
-    list.append(makeEmptyState(`Belum ada jadwal untuk ${classLabel}. Admin sekolah perlu menambahkan jadwal dan menerbitkan JSON kembali.`));
+    list.append(makeEmptyState(`Belum ada jadwal aktif untuk ${classLabel} hari ini (${formatDate(todayJakartaDate())} WIB). Pastikan tanggal dan status jadwal di Admin Pusat sudah sesuai.`));
     return;
   }
   const names = unique(rows.map(row => row.mapel)).sort((a, b) => a.localeCompare(b, 'id'));
@@ -143,7 +167,7 @@ async function renderExam() {
   if (!loaded) { panel.append(makeEmptyState(scheduleLoadError)); return; }
   if (!subjectName) { panel.append(makeEmptyState('Silakan kembali dan pilih mata pelajaran dari daftar.')); return; }
   const relevant = rowsForSubject(validClass, subjectName).sort(compareSchedule);
-  if (!relevant.length) { panel.append(makeEmptyState(`Belum ada jadwal untuk ${subjectName} pada ${classLabel}.`)); return; }
+  if (!relevant.length) { panel.append(makeEmptyState(`Belum ada jadwal aktif untuk ${subjectName} pada ${classLabel} hari ini (${formatDate(todayJakartaDate())} WIB).`)); return; }
 
   relevant.forEach(row => {
     const card = document.createElement('div');
